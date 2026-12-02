@@ -50,6 +50,10 @@ import org.slf4j.LoggerFactory;
 
 public class MessageRepository {
 
+  private static final DateTimeFormatter VISIT_DATE_FORMATTER =
+      DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+  private static final String SAME_MINUTE_VISIT_ERROR_CODE = "2118";
+
   private final DSLContext context;
 
   private static Logger logger = LoggerFactory.getLogger(MessageRepository.class);
@@ -164,7 +168,30 @@ public class MessageRepository {
          * a déjà été traitée par RequestManager (éventuellement par une ResponseException)
          */
         if (methode != null && path != null && json != null) {
-          Integer codeRetour = this.requestManager.sendRequest(methode, path, requestJson);
+          Integer codeRetour;
+          try {
+            codeRetour = this.requestManager.sendRequest(methode, path, requestJson);
+          } catch (RequestException initialException) {
+            if (!shouldRetryVisitAfterSameMinuteConflict(message, initialException)
+                || !hasSuccessfulVisitAtSameMinute(reference, message.getId(), data, mapper)) {
+              throw initialException;
+            }
+
+            data = shiftVisitDateByOneMinute(data);
+            trackedData = VisitPayloadTracker.toTrackedPayload(data);
+            json = mapper.writeValueAsString(trackedData);
+            requestJson = mapper.writeValueAsString(data);
+            context
+                .update(MESSAGE)
+                .set(MESSAGE.JSON, json)
+                .where(MESSAGE.ID.eq(message.getId()))
+                .execute();
+            logger.warn(
+                "Rejeu du message {} avec une date de visite decalee d'une minute après l'erreur"
+                    + " Remocra 2118",
+                message.getId());
+            codeRetour = this.requestManager.sendRequest(methode, path, requestJson);
+          }
 
           if (codeRetour != null
               && (codeRetour == HttpURLConnection.HTTP_CREATED
@@ -488,6 +515,62 @@ public class MessageRepository {
   static boolean isDateFinArretEauUpdate(MessageModel message) {
     return "INDISPO_TEMPORAIRE".equalsIgnoreCase(message.getType())
         && "date_maj_ae".equalsIgnoreCase(message.getDeclencheur());
+  }
+
+  static boolean shouldRetryVisitAfterSameMinuteConflict(
+      MessageModel message, RequestException exception) {
+    return ("SPECIFIQUE".equalsIgnoreCase(message.getType())
+            || "MANUELLE".equalsIgnoreCase(message.getType()))
+        && SAME_MINUTE_VISIT_ERROR_CODE.equals(exception.getCodeErreur());
+  }
+
+  static ObjectNode shiftVisitDateByOneMinute(ObjectNode payload) {
+    ObjectNode shiftedPayload = payload.deepCopy();
+    LocalDateTime visitDate =
+        LocalDateTime.parse(payload.get("date").asText(), VISIT_DATE_FORMATTER);
+    shiftedPayload.put("date", visitDate.plusMinutes(1).format(VISIT_DATE_FORMATTER));
+    return shiftedPayload;
+  }
+
+  private boolean hasSuccessfulVisitAtSameMinute(
+      String reference, Integer currentMessageId, ObjectNode payload, ObjectMapper mapper)
+      throws JsonProcessingException {
+    if (payload == null || !payload.hasNonNull("date")) {
+      return false;
+    }
+
+    LocalDateTime visitDate =
+        LocalDateTime.parse(payload.get("date").asText(), VISIT_DATE_FORMATTER);
+    List<String> previousPayloads =
+        context
+            .select(MESSAGE.JSON)
+            .from(MESSAGE)
+            .join(TRACABILITE_PEI)
+            .on(TRACABILITE_PEI.ID.eq(MESSAGE.ID_TRACA_PEI.cast(Integer.class)))
+            .where(
+                TRACABILITE_PEI
+                    .REFERENCE
+                    .eq(reference)
+                    .and(MESSAGE.ID.ne(currentMessageId))
+                    .and(MESSAGE.TYPE.in("SPECIFIQUE", "MANUELLE"))
+                    .and(MESSAGE.STATUT.eq("TRAITE"))
+                    .and(MESSAGE.JSON.isNotNull()))
+            .fetchInto(String.class);
+
+    for (String previousPayload : previousPayloads) {
+      if (previousPayload == null) {
+        continue;
+      }
+      String previousDate = mapper.readTree(previousPayload).path("date").asText(null);
+      if (previousDate != null
+          && LocalDateTime.parse(previousDate, VISIT_DATE_FORMATTER)
+              .withSecond(0)
+              .withNano(0)
+              .equals(visitDate.withSecond(0).withNano(0))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

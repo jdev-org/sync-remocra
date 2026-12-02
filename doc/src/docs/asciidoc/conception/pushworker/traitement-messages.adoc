@@ -66,6 +66,13 @@ Pour les messages `SPECIFIQUE` et `MANUELLE`, la copie locale contient égalemen
 historique `contexte` (`NP` ou `CTRL`). Ce champ n'est pas transmis à l'API REMOcRA V3 : la requête
 HTTP contient le payload de visite sans `contexte`.
 
+Lorsqu'une visite `SPECIFIQUE` ou `MANUELLE` est rejetée par REMOcRA avec le code métier `2118`,
+le push-worker vérifie qu'une autre visite du même PEI et de la même minute a déjà été traitée
+avec succès. Dans ce seul cas, il rejoue l'appel une fois avec la date du payload décalée d'une
+minute. La date source du message reste inchangée dans la traçabilité ; le payload effectivement
+rejoué est conservé dans `edp.message.json`. Les autres erreurs `2118`, notamment lorsqu'aucune
+visite locale précédente n'est confirmée, suivent le traitement d'erreur habituel.
+
 == Succès de l'appel API
 
 Une réponse HTTP `200` ou `201` marque le message comme traité :

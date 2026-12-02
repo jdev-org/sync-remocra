@@ -17,4 +17,5 @@
 |1.1 |20/10/2026 |Migration technique de Sync REMOcRA vers Java 21 : compilation, images Docker, GitHub Actions et documentation
 |1.2 |20/10/2026 |Suppression des supports Jenkins et Vagrant obsoletes, et mise a jour des procedures de CI et de distribution
 |1.3 |20/10/2026 |Ajout des tests unitaires des codes d'anomalie REMOcRA valides pour les visites et indisponibilites
+|1.4 |02/12/2026 |Rejeu contrôlé des visites rejetées par REMOcRA avec l'erreur 2118 lorsque deux visites du même PEI partagent la même minute
 |=======================================================================

@@ -471,4 +471,6 @@ le détermine à partir de l'IT et du caractère bloquant de ces points d'attent
 
 Les visites directes et les visites générées par ce flux utilisent une date à la minute. Lorsqu'elles
 ont la même date et heure, REMOcRA peut répondre par l'erreur `2118` indiquant qu'une visite existe
-déjà.
+déjà. Le push-worker conserve alors la première visite traitée et, uniquement si une visite locale
+du même PEI et de la même minute est confirmée comme réussie, rejoue la seconde une seule fois avec
+une date décalée d'une minute. La date d'origine reste conservée dans la traçabilité.

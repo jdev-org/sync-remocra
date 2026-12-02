@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import fr.eaudeparis.syncremocra.db.model.tables.pojos.TracabilitePei;
 import fr.eaudeparis.syncremocra.repository.message.model.MessageModel;
+import fr.eaudeparis.syncremocra.util.RequestException;
 import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Collections;
@@ -122,6 +123,32 @@ public class MessageRepositoryBusinessRulesTest {
     message.setDeclencheur("date_maj_ae");
 
     assertTrue(MessageRepository.isDateFinArretEauUpdate(message));
+  }
+
+  @Test
+  public void shouldRetryOnlyVisitMessagesAfterSameMinuteConflict() {
+    MessageModel message = new MessageModel();
+    message.setType("SPECIFIQUE");
+
+    assertTrue(
+        MessageRepository.shouldRetryVisitAfterSameMinuteConflict(
+            message, new RequestException(500, "2118", "duplicate visit")));
+
+    message.setType("CARACTERISTIQUES");
+    assertFalse(
+        MessageRepository.shouldRetryVisitAfterSameMinuteConflict(
+            message, new RequestException(500, "2118", "duplicate visit")));
+  }
+
+  @Test
+  public void shouldShiftVisitDateByOneMinute() {
+    ObjectNode payload = mapper.createObjectNode();
+    payload.put("date", "2026-11-19 11:00");
+
+    ObjectNode shiftedPayload = MessageRepository.shiftVisitDateByOneMinute(payload);
+
+    assertEquals("2026-11-19 11:01", shiftedPayload.get("date").asText());
+    assertEquals("2026-11-19 11:00", payload.get("date").asText());
   }
 
   @Test
